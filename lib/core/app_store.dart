@@ -49,14 +49,15 @@ class AppStore extends ChangeNotifier {
 
   late SharedPreferences prefs;
 
-  final List<Map<String, dynamic>> tasks = [];
-  final List<Map<String, dynamic>> events = [];
-  final List<Map<String, dynamic>> notes = [];
-  final List<Map<String, dynamic>> habits = [];
-  final List<Map<String, dynamic>> exams = [];
-  final List<Map<String, dynamic>> subjects = [];
-  final List<Map<String, dynamic>> flashcards = [];
-  final List<Map<String, dynamic>> savedPlan = [];
+  final List> tasks = [];
+  final List> events = [];
+  final List> notes = [];
+  final List> memories = [];
+  final List> habits = [];
+  final List> exams = [];
+  final List> subjects = [];
+  final List> flashcards = [];
+  final List> savedPlan = [];
 
   final Map<String, int> dailyFocusMinutes = {};
   final Map<String, int> dailyTasksDone = {};
@@ -76,6 +77,7 @@ class AppStore extends ChangeNotifier {
   int xp = 0;
   int level = 1;
   int focusMinutes = 25;
+
   // Persistent background-safe Focus Timer state (survives app exit / relaunch)
   String focusTimerMode = 'focus'; // focus | shortBreak | longBreak
   int focusTimerTotalSeconds = 25 * 60;
@@ -107,6 +109,7 @@ class AppStore extends ChangeNotifier {
     tasks.clear();
     events.clear();
     notes.clear();
+    memories.clear();
     habits.clear();
     exams.clear();
     subjects.clear();
@@ -122,6 +125,7 @@ class AppStore extends ChangeNotifier {
     _loadList('tasks', tasks);
     _loadList('events', events);
     _loadList('notes', notes);
+    _loadList('memories', memories);
     _loadList('habits', habits);
     _loadList('exams', exams);
     _loadList('subjects', subjects);
@@ -158,8 +162,94 @@ class AppStore extends ChangeNotifier {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     previousActiveAt = prefs.getInt('lastActiveAt') ?? nowMs;
     lastActiveAt = previousActiveAt;
+
+    focusTimerMode = prefs.getString('focusTimerMode') ?? 'focus';
+    focusTimerTotalSeconds = prefs.getInt('focusTimerTotalSeconds') ?? (focusMinutes * 60);
+    focusTimerRemainingSeconds = prefs.getInt('focusTimerRemainingSeconds') ?? focusTimerTotalSeconds;
+    focusTimerRunning = prefs.getBool('focusTimerRunning') ?? false;
+    focusTimerFinished = prefs.getBool('focusTimerFinished') ?? false;
+    focusTimerEndEpochMs = prefs.containsKey('focusTimerEndEpochMs') ? prefs.getInt('focusTimerEndEpochMs') : null;
+    focusTimerTaskTitle = prefs.getString('focusTimerTaskTitle');
+    reconcileFocusTimer();
+
     _loaded = true;
     _refreshStreakValidity();
+    notifyListeners();
+  }
+
+  int effectiveFocusRemainingSeconds() {
+    if (!focusTimerRunning || focusTimerEndEpochMs == null) {
+      return focusTimerRemainingSeconds.clamp(0, focusTimerTotalSeconds);
+    }
+    final diffMs = focusTimerEndEpochMs! - DateTime.now().millisecondsSinceEpoch;
+    return (diffMs / 1000).ceil().clamp(0, focusTimerTotalSeconds);
+  }
+
+  bool reconcileFocusTimer() {
+    if (!focusTimerRunning || focusTimerEndEpochMs == null) return false;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs >= focusTimerEndEpochMs!) {
+      focusTimerRemainingSeconds = 0;
+      focusTimerRunning = false;
+      focusTimerFinished = true;
+      focusTimerEndEpochMs = null;
+      return true;
+    }
+    focusTimerRemainingSeconds = ((focusTimerEndEpochMs! - nowMs) / 1000).ceil();
+    return false;
+  }
+
+  Future<void> saveFocusTimerState({
+    required String mode,
+    required int totalSeconds,
+    required int remainingSeconds,
+    required bool running,
+    required bool finished,
+    int? endEpochMs,
+    String? taskTitle,
+  }) async {
+    focusTimerMode = mode;
+    focusTimerTotalSeconds = totalSeconds;
+    focusTimerRemainingSeconds = remainingSeconds;
+    focusTimerRunning = running;
+    focusTimerFinished = finished;
+    focusTimerEndEpochMs = endEpochMs;
+    focusTimerTaskTitle = taskTitle;
+    await prefs.setString('focusTimerMode', mode);
+    await prefs.setInt('focusTimerTotalSeconds', totalSeconds);
+    await prefs.setInt('focusTimerRemainingSeconds', remainingSeconds);
+    await prefs.setBool('focusTimerRunning', running);
+    await prefs.setBool('focusTimerFinished', finished);
+    if (endEpochMs != null) {
+      await prefs.setInt('focusTimerEndEpochMs', endEpochMs);
+    } else {
+      await prefs.remove('focusTimerEndEpochMs');
+    }
+    if (taskTitle != null && taskTitle.isNotEmpty) {
+      await prefs.setString('focusTimerTaskTitle', taskTitle);
+    } else {
+      await prefs.remove('focusTimerTaskTitle');
+    }
+    notifyListeners();
+  }
+
+  Future<String> persistMemoryImage(String sourcePath) async {
+    try {
+      final srcFile = File(sourcePath);
+      if (!await srcFile.exists()) return sourcePath;
+      final dir = await getApplicationDocumentsDirectory();
+      final memDir = Directory('${dir.path}/yalla_da7_memories');
+      if (!await memDir.exists()) {
+        await memDir.create(recursive: true);
+      }
+      final ext = sourcePath.contains('.') ? sourcePath.split('.').last.toLowerCase() : 'jpg';
+      final safeExt = (ext.length <= 5 && RegExp(r'^[a-z0-9]+$').hasMatch(ext)) ? ext : 'jpg';
+      final dstPath = '${memDir.path}/mem_${DateTime.now().microsecondsSinceEpoch}.$safeExt';
+      final copied = await srcFile.copy(dstPath);
+      return copied.path;
+    } catch (_) {
+      return sourcePath;
+    }
   }
 
   void _refreshStreakValidity() {
@@ -180,7 +270,7 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  void _loadList(String key, List<Map<String, dynamic>> target) {
+  void _loadList(String key, List> target) {
     final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) return;
     try {
@@ -226,6 +316,7 @@ class AppStore extends ChangeNotifier {
     await prefs.setString('tasks', jsonEncode(tasks));
     await prefs.setString('events', jsonEncode(events));
     await prefs.setString('notes', jsonEncode(notes));
+    await prefs.setString('memories', jsonEncode(memories));
     await prefs.setString('habits', jsonEncode(habits));
     await prefs.setString('exams', jsonEncode(exams));
     await prefs.setString('subjects', jsonEncode(subjects));
@@ -484,6 +575,7 @@ class AppStore extends ChangeNotifier {
       'tasks': tasks,
       'events': events,
       'notes': notes,
+      'memories': memories,
       'habits': habits,
       'exams': exams,
       'subjects': subjects,
@@ -525,7 +617,7 @@ class AppStore extends ChangeNotifier {
     final raw = await File(path).readAsString();
     final data = jsonDecode(raw) as Map<String, dynamic>;
 
-    void restoreList(String key, List<Map<String, dynamic>> target) {
+    void restoreList(String key, List> target) {
       target.clear();
       final list = data[key];
       if (list is List) {
@@ -538,6 +630,7 @@ class AppStore extends ChangeNotifier {
     restoreList('tasks', tasks);
     restoreList('events', events);
     restoreList('notes', notes);
+    restoreList('memories', memories);
     restoreList('habits', habits);
     restoreList('exams', exams);
     restoreList('subjects', subjects);
@@ -597,6 +690,7 @@ class AppStore extends ChangeNotifier {
     tasks.clear();
     events.clear();
     notes.clear();
+    memories.clear();
     habits.clear();
     exams.clear();
     subjects.clear();
@@ -620,6 +714,13 @@ class AppStore extends ChangeNotifier {
     bestStreak = 0;
     lastStudyDate = '';
     onboardingDone = false;
+    focusTimerMode = 'focus';
+    focusTimerTotalSeconds = focusMinutes * 60;
+    focusTimerRemainingSeconds = focusTimerTotalSeconds;
+    focusTimerRunning = false;
+    focusTimerFinished = false;
+    focusTimerEndEpochMs = null;
+    focusTimerTaskTitle = null;
     await prefs.remove('challengeClaimedOn');
     await save();
   }
