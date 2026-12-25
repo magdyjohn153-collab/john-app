@@ -14,166 +14,120 @@ class OnboardingPage extends StatefulWidget {
 }
 
 class _OnboardingPageState extends State<OnboardingPage> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _chickCtrl = TextEditingController(text: 'دح');
-
-  final List<String> _suggestions = const ['دح', 'نوفا', 'صقر', 'كوكي', 'زيرو', 'شعلة'];
-
-  @override
-  void initState() {
-    super.initState();
-    final s = AppStore.instance;
-    if (s.userName != 'صاحبي') _nameCtrl.text = s.userName;
-    if (s.nickname.isNotEmpty) _chickCtrl.text = s.nickname;
-  }
+  final nameCtrl = TextEditingController();
+  final chickCtrl = TextEditingController(text: 'دح');
+  String selectedTheme = 'theme_0';
+  int selectedAvatar = 0;
+  bool saving = false;
+  String? errorText;
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
-    _chickCtrl.dispose();
+    nameCtrl.dispose();
+    chickCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _start() async {
-    triggerHaptic(strong: true);
-    await AppStore.instance.completeOnboarding(
-      name: _nameCtrl.text,
-      chickName: _chickCtrl.text,
-    );
+  Future<void> _finish() async {
+    final name = nameCtrl.text.trim();
+    final chick = chickCtrl.text.trim();
+    if (name.isEmpty) {
+      setState(() => errorText = 'اكتب اسمك الأول عشان نبدأ');
+      return;
+    }
+    if (chick.isEmpty) {
+      setState(() => errorText = 'اكتب اسم الكتكوت اللي بتحبه');
+      return;
+    }
+    setState(() {
+      saving = true;
+      errorText = null;
+    });
+    AppStore.instance.selectedTheme = selectedTheme;
+    AppStore.instance.selectedAvatar = selectedAvatar;
+    await AppStore.instance.completeOnboarding(name: name, chickName: chick);
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 420),
-        pageBuilder: (_, __, ___) => const MainShell(),
-        transitionsBuilder: (_, anim, __, child) =>
-            FadeTransition(opacity: anim, child: child),
-      ),
+      MaterialPageRoute(builder: (_) => const MainShell()),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final previewName = _chickCtrl.text.trim().isEmpty ? 'دح' : _chickCtrl.text.trim();
-
-    return Scaffold(
-      body: FuturisticBackdrop(
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(22),
-              child: GlassCard(
-                padding: const EdgeInsets.all(24),
-                radius: 28,
-                borderColor: p.accent.withValues(alpha: 0.4),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'ar', label: Text('العربية')),
-                        ButtonSegment(value: 'en', label: Text('English')),
-                      ],
-                      selected: {AppStore.instance.languageCode},
-                      onSelectionChanged: (v) async {
-                        AppStore.instance.languageCode = v.first;
-                        await AppStore.instance.save(syncNotice: false);
-                        if (mounted) setState(() {});
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    const AppLogoOrb(size: 92),
-                    const SizedBox(height: 16),
-                    ShaderMask(
-                      shaderCallback: (bounds) => LinearGradient(
-                        colors: [p.accent, p.secondaryAccent],
-                      ).createShader(bounds),
-                      child: const Text(
-                        tr('أهلاً بيك في Yalla Da7', 'Welcome to Yalla Da7'),
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'سمّي كتكوتك المستقبلي عشان يوصلك باسمه في كل مكان جوه وبره التطبيق ✨',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: p.muted, fontSize: 13, height: 1.5),
-                    ),
-                    const SizedBox(height: 22),
-                    TextField(
-                      controller: _nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'اسمك إيه؟',
-                        prefixIcon: Icon(Icons.person_rounded),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _chickCtrl,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'اسم الكتكوت (رفيقك الذكي) *',
-                        prefixIcon: Icon(Icons.auto_awesome_rounded),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      alignment: WrapAlignment.center,
-                      children: _suggestions.map((s) {
-                        final selected = _chickCtrl.text.trim() == s;
-                        return ChoiceChip(
-                          label: Text(s),
-                          selected: selected,
-                          onSelected: (_) => setState(() => _chickCtrl.text = s),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 18),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: p.bg.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.notifications_active_rounded, color: p.accent, size: 20),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'معاينة الإشعار: "$previewName بيفكّرك 🐥 يلا ننجز خطوة النهارده!"',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                            ),
+    final p = paletteFor(selectedTheme);
+    return AppPaletteScope(
+      palette: p,
+      child: Scaffold(
+        body: FuturisticBackdrop(
+          child: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 36),
+              children: [
+                GlassCard(
+                  padding: const EdgeInsets.all(22),
+                  child: Column(
+                    children: [
+                      const AppLogoOrb(size: 92),
+                      const SizedBox(height: 16),
+                      ShaderMask(
+                        shaderCallback: (bounds) => LinearGradient(
+                          colors: [p.accent, p.secondaryAccent],
+                        ).createShader(bounds),
+                        child: Text(
+                          tr('أهلاً بيك في Yalla Da7', 'Welcome to Yalla Da7'),
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-                        ),
-                        onPressed: _start,
-                        icon: const Icon(Icons.rocket_launch_rounded),
-                        label: Text(
-                          tr('يلا نبدأ مع $previewName', 'Launch with $previewName'),
-                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      const Text(
+                        'سمّي كتكوتك المستقبلي عشان يوصلك باسمه في كل مكان جوه وبره التطبيق ✨',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white70, fontSize: 13.5),
+                      ),
+                      const SizedBox(height: 18),
+                      TextField(
+                        controller: nameCtrl,
+                        decoration: InputDecoration(
+                          labelText: tr('اسمك', 'Your Name'),
+                          prefixIcon: const Icon(Icons.person_outline_rounded),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: chickCtrl,
+                        decoration: InputDecoration(
+                          labelText: tr('اسم الكتكوت', 'Chick Name'),
+                          prefixIcon: const Icon(Icons.pets_rounded),
+                        ),
+                      ),
+                      if (errorText != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          errorText!,
+                          style: TextStyle(color: p.danger, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: saving ? null : _finish,
+                          child: Text(
+                            saving
+                                ? tr('جاري التجهيز...', 'Setting up...')
+                                : tr('ابدأ الآن', 'Get Started'),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
